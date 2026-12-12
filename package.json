@@ -4,8 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "jest --runInBand --forceExit",
-    "test:watch": "nodemon --exec 'npm test' --watch './**/*.js' --watch './**/*.json'"
+    "start": "node app.js",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch --runInBand"
   },
   "keywords": [],
   "author": "",

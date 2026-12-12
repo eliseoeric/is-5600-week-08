@@ -32,10 +32,18 @@ app.post('/orders', api.createOrder)
 // edit and delete routes
 app.put('/orders/:id', api.editOrder)
 
-/**
- * Boot the server.
- * Note that we are exporting the server as well, 
- * so we can use it during our testing
- */
-module.exports = app.listen(port, () => console.log(`Server listening on port ${port}`))
+// Importing the app for Supertest must not open a listening server.
+app.use(middleware.notFound)
+app.use(middleware.handleError)
 
+module.exports = app
+if (require.main === module) {
+  const db = require('./db')
+  db.connection.asPromise()
+    .then(() => app.listen(port, () => console.log(`Server listening on port ${port}`)))
+    .catch(async () => {
+      console.error('Unable to connect to MongoDB. Check MONGODB_URI.')
+      await db.disconnect()
+      process.exitCode = 1
+    })
+}

@@ -1,74 +1,46 @@
+const path = require('path');
 const fs = require('fs/promises');
-const { create: createProduct, destroy } = require('../../products');
-const { create: createOrder } = require('../../orders');
+const db = require('../../db');
+const Products = require('../../products');
+const Orders = require('../../orders');
 
-const productTestHelper = {
+const helper = {
   testProductIds: [],
   testOrderIds: [],
-
   async setupTestData() {
-    console.log('Loading test products...');
-    const data = await fs.readFile('data/full-products.json', 'utf-8');
-    const testProducts = JSON.parse(data);
-
-    for (const product of testProducts) {
-      if (!product.price) {
-        product.price = Math.floor(Math.random() * 100) + 1;
-      }
-      const createdProduct = await createProduct(product);
-      this.testProductIds.push(createdProduct.id); // Store the created product's ID
+    await db.connection.asPromise();
+    if (process.env.NODE_ENV !== 'test' || db.connection.name !== 'lab08-tests') {
+      throw new Error('Fixtures may only be loaded into the isolated Jest database');
     }
-    console.log('Test products loaded successfully');
+    const fixtures = JSON.parse(await fs.readFile(path.join(__dirname, '../../data/full-products.json'), 'utf8'));
+    for (const [index, fixture] of fixtures.entries()) {
+      // Remove the source id so Mongoose's id virtual cannot replace our fixture _id.
+      const { id, ...fields } = fixture;
+      const product = await Products.create({ ...fields, _id: `lab08-product-${String(index).padStart(4, '0')}` });
+      this.testProductIds.push(product._id);
+    }
   },
-
-  async cleanupTestData() {
-    console.log('Cleaning up test products...');
-    for (const productId of this.testProductIds) {
-      await destroy(productId);
-    }
-
-    console.log('Cleaning up test orders...');
-    for (const orderId of this.testOrderIds) {
-      // Assuming an `orders.destroy` method exists. Otherwise, implement if needed.
-      await destroy(orderId);
-    }
-
-    console.log('Test products and orders cleaned up successfully');
+  async createTestOrder(index = this.testOrderIds.length) {
+    if (!this.testProductIds.length) throw new Error('Load test products first');
+    const order = await Orders.create({
+      buyerEmail: `buyer${index}@example.com`,
+      products: [this.testProductIds[index % this.testProductIds.length]],
+      status: 'PENDING',
+    });
+    this.testOrderIds.push(order._id);
+    return order;
   },
-
-  async createTestOrder() {
-    if (this.testProductIds.length === 0) {
-      throw new Error('No test products available. Run setupTestData() first.');
-    }
-
-    // Select a random number of products (up to 10)
-    const numProducts = Math.floor(Math.random() * 10) + 1;
-    const products = [];
-
-    for (let i = 0; i < numProducts; i++) {
-      const randomIndex = Math.floor(Math.random() * this.testProductIds.length);
-      products.push(this.testProductIds[randomIndex]);
-    }
-
-    // Create a new test order
-    const orderData = {
-      buyerEmail: `test${Date.now()}@example.com`,
-      products,
-    };
-
-    const createdOrder = await createOrder(orderData);
-    this.testOrderIds.push(createdOrder.id); // Store the created order's ID
-    return createdOrder;
-  },
-
   async createTestOrders(count = 5) {
     const orders = [];
-    for (let i = 0; i < count; i++) {
-      const order = await this.createTestOrder();
-      orders.push(order);
-    }
+    for (let index = 0; index < count; index++) orders.push(await this.createTestOrder());
     return orders;
   },
+  async cleanupTestData() {
+    // Delete from the correct collections, and only IDs created by this helper.
+    await db.model('Order').deleteMany({ _id: { $in: this.testOrderIds } });
+    for (const id of this.testProductIds) await Products.destroy(id);
+    this.testOrderIds = [];
+    this.testProductIds = [];
+  },
 };
-
-module.exports = productTestHelper;
+module.exports = helper;
